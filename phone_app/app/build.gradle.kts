@@ -6,8 +6,8 @@ android {
         applicationId = "com.dreamingoutloud.prompter"
         minSdk = 33
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
     }
     // The key and its password file are never in git. Keep both: updates need the same key.
     val key = file(System.getenv("PROMPTER_KEY") ?: "../signing-key.jks"); val pass = File(key.path.removeSuffix(".jks") + ".password")
