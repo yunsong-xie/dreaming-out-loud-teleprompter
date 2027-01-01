@@ -96,7 +96,7 @@ In the repository's main folder:
 claude mcp add --scope user teleprompter -- "$PWD/mcp/.venv/bin/python" "$PWD/mcp/server.py"
 ```
 
-**Check:** `claude mcp list` shows `teleprompter` as connected. The tools appear in the next session, not in this one.
+**Check:** `claude mcp list` shows `teleprompter` as connected. If it says that the folder isn't trusted, the person's next session checks it instead. The tools appear in the next session, not in this one.
 
 ## 8. Pair the phone 🙋
 
