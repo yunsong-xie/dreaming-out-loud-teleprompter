@@ -2,6 +2,8 @@
 
 While you film yourself, you can't see your face and the script on the same screen. This app films you, shows your own face, and scrolls the script to the line you are saying, in Chinese, English or both mixed.
 
+It is also made so that **an agent can do the work around the filming**: keep the scripts on the phone up to date, and bring the recordings back. Otherwise every correction is copied to the phone by hand. This is why the connection to the computer (0010) and Claude's tools (0011) are part of the product and not an extra.
+
 It is a native Android app (Android 13 or newer, arm64) for its owner's own phone. It has no accounts, no ads and no running costs. Its name is **Teleprompter**.
 
 ## Considered options
