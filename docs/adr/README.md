@@ -20,3 +20,4 @@ To change a decision, edit its file in the same change as the code. If the chang
 | [0012](0012-sending-and-deleting-videos.md) | Sending and deleting videos |
 | [0013](0013-privacy.md) | Privacy |
 | [0014](0014-scope-and-acceptance.md) | What is left out, and when it is good enough |
+| [0015](0015-open-source.md) | Open source, with one owner |

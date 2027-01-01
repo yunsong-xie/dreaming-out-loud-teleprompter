@@ -13,4 +13,4 @@ It is a native Android app (Android 13 or newer, arm64) for its owner's own phon
 
 - The app is installed from a file, not from a store. Updates must be signed with the same key, or the old app has to be removed first. The key stays out of git.
 - On a Samsung phone, Auto Blocker must be off during the install.
-- iPhone, the Play Store and other users are out of scope.
+- iPhone and the Play Store are out of scope. Other people can build the app for their own phone (0015), but it is designed for one owner per phone.
