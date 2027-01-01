@@ -1,4 +1,4 @@
-plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+plugins { id("com.android.application") } // includes Kotlin
 android {
     namespace = "com.dreamingoutloud.prompter"
     compileSdk = 36
@@ -18,7 +18,6 @@ android {
     }
     androidResources { noCompress += listOf("onnx") }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
     // LISTEN_LIB = folder with the Linux build of the listener, LISTEN_WAVS = folder with en.pcm and zh.pcm
     testOptions { unitTests { isReturnDefaultValues = true; all { t -> System.getenv("LISTEN_LIB")?.let { t.jvmArgs("-Djava.library.path=$it") }; t.testLogging.showStandardStreams = true } } }
@@ -28,5 +27,5 @@ dependencies {
     implementation(files("libs/sherpa-onnx-1.12.21.aar"))
     implementation("com.google.zxing:core:3.6.0") // reads the pairing code
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
 }
