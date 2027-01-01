@@ -37,6 +37,7 @@ Debug builds leave the model out. In an emulator, copy it to the app's `files/mo
 | `Band.kt` | The script on screen |
 | `Library.kt` | Scripts and their videos |
 | `Link.kt` | The paired computer. The only file that uses the network |
+| `Carry.kt` | Keeps a copy going while the app is off the screen, with its notification |
 | `Scanner.kt` | Reads the pairing code |
 | `Settings.kt` | Settings, and what the cameras can do |
 | `MainActivity.kt` | Screens and the recording report |

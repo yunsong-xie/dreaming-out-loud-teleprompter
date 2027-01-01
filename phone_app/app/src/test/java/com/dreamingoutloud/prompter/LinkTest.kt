@@ -12,7 +12,7 @@ class LinkTest {
     private val home = kotlin.io.path.createTempDirectory("tp").toFile(); private val video = File(home, "Video").apply { mkdir() }
     private fun builder(vararg a: String) = ProcessBuilder("$mcp/.venv/bin/python", *a).directory(File(mcp!!)).apply { environment()["TELEPROMPTER_HOME"] = File(home, "state").path; redirectError(File(home, "log")) }
     private fun py(code: String) = builder("-c", "import store, json; $code").start().run { inputStream.reader().readText().trim().also { assertEquals(File(home, "log").readText(), 0, waitFor()) } }
-    private fun until(what: String, f: () -> Boolean) { val end = System.nanoTime() + 25_000_000_000; while (!f()) { assertTrue("$what\n${File(home, "log").readText()}", System.nanoTime() < end); Thread.sleep(50) } }
+    private fun until(what: String, f: () -> Boolean) { val end = System.nanoTime() + 25_000_000_000; while (!f()) { assertTrue("$what\n${File(home, "log").readText()}", System.nanoTime() < end); Thread.sleep(20) } }
 
     @Test fun phoneAndComputer() {
         assumeTrue(mcp != null)
@@ -43,13 +43,27 @@ class LinkTest {
             ui.submit { lib.edit(t, "Old", "My words", 99_000) }; until("own change") { py("print(store.row('select en from copy where id=?', '${t.id}')['en'])") == "My words" }
             // fetch, with the receiver gone in the middle
             link.busy = true; py("store.add_job('fetch', 'take1.mp4', dict(folder='Video/20261231-a/input'))"); Thread.sleep(1500); assertEquals("", v.sent); link.busy = false
-            until("under way") { link.about(v)?.startsWith("Sending") == true }; server.destroyForcibly().waitFor(); Thread.sleep(300); server = builder("receiver.py").start()
+            until("under way") { link.progress().let { it?.clip === v && it.percent != null && it.moving } }; assertTrue(link.sending); server.destroyForcibly().waitFor(); Thread.sleep(300); server = builder("receiver.py").start()
             until("fetched") { v.sent.isNotEmpty() }
             val f = File(video, "20261231-a/input/take1.mp4"); assertEquals(f.canonicalPath, File(v.sent).canonicalPath); assertArrayEquals(take.readBytes(), f.readBytes()); until("mark") { link.about(v) == "On your computer" }
             until("job done") { py("print(len(store.rows('select * from job where done is null')))") == "0" }; assertEquals(1, f.parentFile!!.listFiles()!!.size)
             // Send from the phone into a new folder
             assertEquals(listOf("Video"), link.folders("")); val d = link.newFolder("Video", "20261231-b"); assertEquals(listOf("Video/20261231-b", "Video/20261231-a"), link.folders("Video"))
             v.sent = ""; link.send(v, d); until("sent") { v.sent.isNotEmpty() }; assertTrue(File(video, "20261231-b/input/take1.mp4").exists()); assertEquals("", v.want)
+            assertNull(link.progress()); assertEquals(listOf("“Video 1” is on ${link.paired!!.name}"), link.ended.distinct()); link.seen(); assertEquals(0, link.ended.size)
+            // The app leaves the screen in the middle: the copy waits, says so, and goes on from there
+            java.io.RandomAccessFile(take, "rw").use { it.setLength(400_000_000) }
+            File(video, "20261231-c").mkdir(); v.sent = ""; py("store.add_job('fetch', 'take1.mp4', dict(folder='Video/20261231-c/input'))")
+            until("again under way") { (link.progress()?.percent ?: 0) >= 5 }; link.hide(); assertFalse(link.sending)
+            link.progress()!!.let { assertSame(v, it.clip); assertFalse(it.moving); assertTrue(it.line, it.line.startsWith("Paused")) }
+            val part = { File(video, "20261231-c/input").listFiles()!!.sumOf { it.length() } }; Thread.sleep(700); val had = part(); assertTrue("$had", had > 0); Thread.sleep(700); assertEquals(had, part())
+            link.show(); until("went on") { v.sent.isNotEmpty() }; assertEquals(take.length(), File(video, "20261231-c/input/take1.mp4").length())
+            until("done on both") { link.progress() == null && py("print(len(store.rows('select * from job where done is null')))") == "0" }
+            // Off the screen with something that keeps the app alive: the copy goes on, then the connection ends
+            java.io.RandomAccessFile(take, "rw").use { it.setLength(390_000_000) }; File(video, "20261231-d").mkdir(); v.sent = ""; link.carried = true; link.send(v, "Video/20261231-d"); until("carried") { link.progress()?.percent != null }
+            link.hide(); assertTrue(link.sending); until("sent off the screen") { v.sent.isNotEmpty() && !link.sending }; assertTrue(File(video, "20261231-d/input/take1.mp4").exists())
+            link.rest(); assertEquals(Link.State.OFF, link.state); link.carried = false; link.show(); until("on again") { link.state == Link.State.ON }
+            link.send(v, "Video/20261231-c"); link.cancelAll(); assertNull(link.progress())
             link.hide(); assertEquals(Link.State.OFF, link.state); link.show(); until("back") { link.state == Link.State.ON }
             py("store.unpair()"); link.hide(); link.show(); until("unknown") { link.problem?.contains("doesn't know") == true }
             link.forget(); assertNull(link.paired); assertEquals(2, lib.scripts.size); ui.shutdown()
