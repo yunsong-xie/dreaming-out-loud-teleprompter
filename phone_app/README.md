@@ -5,9 +5,11 @@ What it does and why: [docs/adr](../docs/adr/README.md).
 ## Build
 
 1. You need Gradle 8.14, JDK 21 and Android SDK 36.
-2. Download what is too big for git, about 210 MB: `./get-speech-files.sh`. It gets and checks:
+2. Download what is too big for git:
    - `app/libs/sherpa-onnx-1.12.21.aar` from [sherpa-onnx-libs](https://huggingface.co/csukuangfj/sherpa-onnx-libs) (android/aar)
    - `app/src/release/assets/model/` with `encoder.int8.onnx`, `decoder.onnx`, `joiner.int8.onnx` and `tokens.txt` from [this model](https://huggingface.co/lorneluo/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05)
+
+   `./get-speech-files.sh` gets all of them, about 210 MB, and checks them.
 3. Make your own signing key, once. Keep both files safe: updates need the same key. Git ignores them. This refuses to replace a key or password that is already there:
    ```bash
    (set -C; umask 077; openssl rand -hex 24 > signing-key.password) &&
