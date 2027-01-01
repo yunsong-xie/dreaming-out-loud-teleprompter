@@ -20,9 +20,9 @@ Clone it and start with AGENTS.md. Do everything you can yourself,
 and ask me only for what needs me.
 ```
 
-The agent finds [the detailed steps](docs/setup.md) itself. It builds the app, sets up the computer, and checks each step. It asks you for a few things only you can do: say where your videos live, allow the connection in your firewall, install the app, and scan a code with your phone.
+The agent finds [the detailed steps](docs/setup.md) itself. It gets the app, sets up the computer, and checks each step. It asks you for a few things only you can do: say where your videos live, allow the connection in your firewall, install the app, and scan a code with your phone.
 
-You need a phone with Android 13 or newer and, for the connection to your agent, a Linux computer. The app also works alone, without a computer.
+You need a phone with Android 13 or newer and, for the connection to your agent, a Linux computer. The app also works alone, without a computer: then you can just install it from the [newest release](https://github.com/yunsong-xie/dreaming-out-loud-teleprompter/releases/latest).
 
 ## How it works: you talk, your agent runs the rest
 
@@ -89,7 +89,7 @@ It is young, and runs on its owner's phone. An iPhone version, the Play Store an
 
 ## Other people's work
 
-- Speech model: [X-ASR](https://huggingface.co/GilgameshWind/X-ASR-zh-en) (Apache 2.0), run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0). Neither is in this repository.
+- Speech model: [X-ASR](https://huggingface.co/GilgameshWind/X-ASR-zh-en) (Apache 2.0), run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0). Neither is in this repository, but a release contains both, with their licenses.
 - QR codes: [ZXing](https://github.com/zxing/zxing) (Apache 2.0) and [segno](https://github.com/heuer/segno) (BSD).
 - Chinese sounds (`pinyin.txt`) were made with [pypinyin](https://github.com/mozillazg/python-pinyin) (MIT, `pinyin-LICENSE.txt` next to it).
 - Font: Nunito, under the SIL Open Font License, in `phone_app/app/src/main/assets/fonts`.

@@ -26,11 +26,23 @@ Look for yourself:
 | Linux with systemd, for the connection | `systemctl --user is-system-running` answers `running` or `degraded` | The receiver can't be turned on here. Say so, and offer the app alone |
 | `uv`, `openssl`, `ip` | `command -v uv openssl ip` | Install [uv](https://docs.astral.sh/uv/). The other two are system packages |
 | An earlier setup | In `mcp`, after `uv sync`: `uv run teleprompter.py status` | Nothing to keep |
-| An earlier signing key | `ls phone_app/signing-key.*` | Step 2 makes one |
+| An earlier signing key | `ls phone_app/signing-key.*`, and ask if the app is already on the phone and where it came from | You can use a release |
 
 If this folder is only for now, move the repository first: the receiver and Claude Code remember its path.
 
-## 2. Build the app
+## 2. Get the app
+
+**Take the newest [release](https://github.com/yunsong-xie/dreaming-out-loud-teleprompter/releases/latest)**, unless one of these is true. Then build it, as below.
+
+- There is an earlier signing key, or the app on the phone was built by the person. A release can't be installed over it.
+- The person wants to change the app, or not to use someone else's build.
+- There is no release yet, or `main` has something they need that the release doesn't.
+
+🙋 The file is about 200 MB and comes from GitHub, signed by this project's owner. Tell the person before you download it. Get the `.apk` and the `.sha256` file next to it.
+
+**Check:** `sha256sum --check` on the `.sha256` file says `OK`. If you have `apksigner`, `apksigner verify --print-certs` shows this certificate: `addf64ab6c3ff614041257a61dd3248cb9e046de30cf3d5534290c77f34c98e2`. If either is wrong, don't install it.
+
+### Or build it
 
 Follow "Build" in [phone_app/README.md](../phone_app/README.md). It has the versions, a script for the downloads, and the command for the key.
 
@@ -113,7 +125,7 @@ Ask the person to start a new Claude Code session with the app open, and to say:
 
 Then tell them:
 
-- what you installed and where, and where the signing key is
+- what you installed and where, and where the signing key is, if you made one
 - that the receiver starts at every login, and `uv run teleprompter.py off` in `mcp` stops it. On a laptop, turn it off before using other people's Wi-Fi
 - that a lost phone is locked out with `uv run teleprompter.py unpair`
 - what you couldn't check
