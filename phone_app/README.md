@@ -17,6 +17,17 @@ What it does and why: [docs/adr](../docs/adr/README.md).
    ```
 4. `gradle assembleRelease`. The app is `app/build/outputs/apk/release/app-release.apk`. Without a key, it isn't signed and won't install.
 
+## Release
+
+Only the owner can do this, because it needs the owner's key. Raise `versionCode` and `versionName` in `app/build.gradle.kts` in a pull request first. Then, from a clean copy of `main`:
+
+1. Run the tests, and build with the owner's key: `PROMPTER_KEY=<path to signing-key.jks> gradle testDebugUnitTest assembleRelease`.
+2. Check with `apksigner verify --print-certs` that the certificate is the one in [docs/setup.md](../docs/setup.md), and try the app on a phone.
+3. Name the file `teleprompter-<version>.apk` and make `teleprompter-<version>.apk.sha256` with `sha256sum`.
+4. Publish a GitHub release with the tag `v<version>` and both files. Say in the notes which phones it was tried on.
+
+`app/src/main/assets/LICENSES.txt` goes into the app with the licenses of everything inside. Update it when a library or the model changes.
+
 ## Test
 
 `gradle testDebugUnitTest`. Some tests are skipped until you give them what they need:
