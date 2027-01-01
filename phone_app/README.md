@@ -5,13 +5,13 @@ What it does and why: [docs/adr](../docs/adr/README.md).
 ## Build
 
 1. You need Gradle 8.14, JDK 21 and Android SDK 36.
-2. Download what is too big for git:
+2. Download what is too big for git, about 210 MB: `./get-speech-files.sh`. It gets and checks:
    - `app/libs/sherpa-onnx-1.12.21.aar` from [sherpa-onnx-libs](https://huggingface.co/csukuangfj/sherpa-onnx-libs) (android/aar)
    - `app/src/release/assets/model/` with `encoder.int8.onnx`, `decoder.onnx`, `joiner.int8.onnx` and `tokens.txt` from [this model](https://huggingface.co/lorneluo/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05)
-3. Make your own signing key, once. Keep both files safe: updates need the same key. Git ignores them.
+3. Make your own signing key, once. Keep both files safe: updates need the same key. Git ignores them. This refuses to replace a key or password that is already there:
    ```bash
-   keytool -genkeypair -keystore signing-key.jks -alias prompter -keyalg RSA -keysize 3072 -validity 10000
-   printf 'the password you chose' > signing-key.password
+   (set -C; umask 077; openssl rand -hex 24 > signing-key.password) &&
+   keytool -genkeypair -keystore signing-key.jks -storepass:file signing-key.password -alias prompter -keyalg RSA -keysize 3072 -validity 10000 -dname CN=Teleprompter
    ```
 4. `gradle assembleRelease`. The app is `app/build/outputs/apk/release/app-release.apk`. Without a key, it isn't signed and won't install.
 

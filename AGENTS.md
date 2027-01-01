@@ -2,6 +2,12 @@
 
 An Android teleprompter that follows your voice, and an MCP server that lets Claude work with its scripts and videos. `CLAUDE.md` imports this file, so change only this one. People: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## What were you asked to do?
+
+- **Set it up, install it, connect or update a phone:** follow [docs/setup.md](docs/setup.md). You don't need the rest of this file.
+- **Write or change a script, or get a video:** use the `teleprompter` tools. [docs/workflow.md](docs/workflow.md) says which one, when. If you don't have them, it isn't set up yet.
+- **Change the code or the documents:** read on.
+
 ## Before you change anything
 
 - **The spec is `docs/adr/`.** Read `docs/adr/README.md` and the files for your topic first. Follow them, not an artifact, a chat or an older document. If you change what the product does, update the file in the same change. If a request goes against the spec, say so before you write code.
@@ -15,6 +21,8 @@ An Android teleprompter that follows your voice, and an MCP server that lets Cla
 | `phone_app/` | The Android app, in Kotlin, without a UI framework | `phone_app/README.md` |
 | `mcp/` | `server.py`: Claude's tools. `receiver.py`: takes requests from the phone | `mcp/README.md` |
 | `docs/adr/` | The spec, one decision per file | `docs/adr/README.md` |
+| `docs/setup.md` | How an agent sets everything up for a person | |
+| `docs/workflow.md` | What happens underneath when the person asks for something | |
 
 ## Rules that are easy to break
 
@@ -38,7 +46,7 @@ The app needs JDK 21, Gradle 8.14, Android SDK 36 and one downloaded library: se
 
 Camera, microphone, heat and real delays can only be tested on a phone. If your change touches them and you have no phone, say so in the pull request instead of calling it tested.
 
-Never run `teleprompter.py on`, `off`, `pair`, `unpair` or `videos` to test something: they change the real setup of the person's computer. The tests use a temporary folder of their own (`TELEPROMPTER_HOME`).
+Never run `teleprompter.py on`, `off`, `pair`, `unpair` or `videos` to test something: they change the real setup of the person's computer. They are for when the person asks for a setup. The tests use a temporary folder of their own (`TELEPROMPTER_HOME`).
 
 ## Pull requests
 
