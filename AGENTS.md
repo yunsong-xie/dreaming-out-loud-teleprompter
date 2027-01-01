@@ -42,7 +42,7 @@ An Android teleprompter that follows your voice, and an MCP server that lets Cla
 (cd phone_app && RECEIVER="$PWD/../mcp" gradle testDebugUnitTest assembleDebug)
 ```
 
-The app needs JDK 21, Gradle 8.14, Android SDK 36 and one downloaded library: see `phone_app/README.md`. The speech model isn't needed for these tests. Skipped tests need private recordings, which is expected.
+The app needs JDK 21, Gradle 9.6 or newer, Android SDK 36 and one downloaded library: see `phone_app/README.md`. The speech model isn't needed for these tests. Skipped tests need private recordings, which is expected.
 
 Camera, microphone, heat and real delays can only be tested on a phone. If your change touches them and you have no phone, say so in the pull request instead of calling it tested.
 

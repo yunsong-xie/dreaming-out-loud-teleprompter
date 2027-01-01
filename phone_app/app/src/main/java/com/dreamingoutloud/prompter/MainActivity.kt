@@ -41,7 +41,8 @@ class MainActivity : Activity() {
         @Volatile private var loading = false
         @Volatile private var saving = false
         @Volatile private var kept: Library? = null
-        private var linked: Link? = null
+        var linked: Link? = null; private set
+        private var missed = false // the scripts changed while the app was off the screen
     }
 
     override fun onCreate(b: Bundle?) {
@@ -64,18 +65,40 @@ class MainActivity : Activity() {
         link.hold = { t -> if (t === editing) "the script is open for editing on the phone right now" else null }
         link.changed = { scripts -> ui.post { if (!isDestroyed) { awake(); if (scripts && film == null && !saving) redraw() else showMarks() } } }
         link.tell = { t -> ui.post { if (!isDestroyed && film == null) toast(t) } }
-        link.show()
+        link.show(); awake(); if (missed) { missed = false; if (film == null && !saving) redraw() }; ui.removeCallbacks(tick); ui.post(tick)
         thread(name = "gallery") { val changed = film == null && !saving && syncGallery(); if (changed) ui.post { if (!isDestroyed && film == null && !saving) redraw() } }
     }
-    override fun onStop() { super.onStop(); link.changed = {}; link.tell = {}; link.hide() }
+    override fun onStop() { super.onStop(); ui.removeCallbacks(tick); link.changed = { scripts -> if (scripts) missed = true }; link.tell = {}; link.hide() }
     private val link: Link get() = linked ?: applicationContext.let { app ->
         val kept = app.getSharedPreferences("app", MODE_PRIVATE) // not this screen's own: the link outlives it
         Link(lib, { kept.getString(it, null) }, { k, v -> kept.edit().putString(k, v).apply() }, { f -> Handler(Looper.getMainLooper()).post { f() } }) { c ->
             ParcelFileDescriptor.AutoCloseInputStream(app.contentResolver.openFileDescriptor(Uri.parse(c.uri), "r") ?: throw java.io.FileNotFoundException("the video is gone")) }.also { linked = it }
     }
     private var editing: Text? = null
-    /** Sending needs the app on the screen, so the screen stays on. */
-    private fun awake() { if (film == null && !saving) window.run { if (link.sending) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } }
+    /** Sending goes on off the screen too (Carry). The screen stays on only if that isn't running. */
+    private fun awake() { if (film == null && !saving) {
+        if (link.sending && link.visible) { askNotes(); Carry.start(this) }
+        window.run { if (link.sending && !link.carried) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    } }
+    private fun askNotes() { if (editing == null && !prefs.getBoolean("askedNotes", false) && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) { prefs.edit().putBoolean("askedNotes", true).apply(); requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3) } }
+    /** What is being sent, how far it is, what waits, and why it paused. Empty when there is nothing to say. */
+    private fun strip(): View {
+        val head = label("", 16f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }; val line = label("", 14f, gold); val more = label("", 13f, quiet)
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(gold); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(quiet) }
+        val box = column().apply { background = shape(card); setPadding(14.dp(), 10.dp(), 14.dp(), 10.dp()); item(head, 0); item(line, 4); item(bar, 4); item(more, 0) }
+        val show = {
+            val p = link.progress(); val ended = link.ended; val put = { v: TextView, t: String -> if (v.text.toString() != t) v.text = t; v.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE }
+            box.visibility = if (p == null && ended.isEmpty()) View.GONE else View.VISIBLE
+            bar.visibility = if (p?.percent == null) View.GONE else View.VISIBLE; p?.percent?.let { bar.progress = it }
+            if (p != null) {
+                put(head, (if (p.moving) "Sending" else "Waiting to send") + " “${p.title}”"); put(line, p.line)
+                put(more, listOfNotNull(if (p.more == 0) null else if (p.more == 1) "1 more video is waiting." else "${p.more} more videos are waiting.", if (!link.on) null else if (link.carried) "You can lock the phone: it goes on." else "Keep this app open and the phone unlocked.").joinToString(" "))
+            } else if (ended.isNotEmpty()) { put(head, ended.last()); put(line, if (ended.size > 1) ended.dropLast(1).takeLast(4).reversed().joinToString("\n") else ""); put(more, "Tap to close") }
+        }
+        box.isClickable = true; box.setOnClickListener { if (link.progress() == null) link.seen() else { tab = 1; query = ""; home() } }
+        marks += show; show(); return box
+    }
+    private val tick = object : Runnable { override fun run() { if (link.progress() != null) showMarks(); ui.postDelayed(this, 1000) } }
     private val marks = ArrayList<() -> Unit>()
     private fun showMarks() = marks.toList().forEach { it() }
     override fun setContentView(v: View) { if (!keepMarks) marks.clear(); keepMarks = false; super.setContentView(v) }
@@ -172,7 +195,7 @@ class MainActivity : Activity() {
         }
         fill()
         val go = { t: Int -> if (tab != t) { tab = t; query = ""; hideKeyboard(); home() } }
-        val views = arrayListOf<View>(line(label("Teleprompter", 24f), icon("⚙", "Settings") { settings() }, wide = 0), find)
+        val views = arrayListOf<View>(line(label("Teleprompter", 24f), icon("⚙", "Settings") { settings() }, wide = 0), strip(), find)
         if (tab == 0) views += row(button("+ New script") { edit(lib.add("New script", "", "", prefs.getString("lang", "en")!!, System.currentTimeMillis()), true) }, button("From clipboard") { fromClipboard() })
         views += scroll("home$tab", list)
         views += row(button("Scripts", tab == 0) { go(0) }, button("Videos", tab == 1) { go(1) })
@@ -384,7 +407,7 @@ class MainActivity : Activity() {
         fun fill(): Unit = with(c) {
             val l = link; val p = l.paired; val now = listOf(l.on, p, l.state, l.problem, l.folder, l.log.firstOrNull()); if (now == was) return; was = now
             removeAllViews()
-            toggle("Connect to my computer", l.on, "Off: the app doesn't use the network at all. On: while the app is open, it talks to your paired computer on your home Wi-Fi, and to nothing else.") { v -> l.on = v; fill() }
+            toggle("Connect to my computer", l.on, "Off: the app doesn't use the network at all. On: while the app is open or sends a video, it talks to your paired computer on your home Wi-Fi, and to nothing else.") { v -> l.on = v; fill() }
             if (!l.on) return
             if (p == null) {
                 head("PAIR"); item(label("On the computer, type this in the folder teleprompter/mcp:", 16f), 6)
@@ -424,7 +447,7 @@ class MainActivity : Activity() {
 
     private fun askSend(c: Clip) {
         if (!link.on || link.paired == null) { toast("First connect your computer here"); mcp(); return }
-        val send = { f: String -> link.folder = f; link.send(c, f); toast(if (link.state == Link.State.ON) "Sending. Keep the app open." else "It is sent when your computer is connected.") }
+        val send = { f: String -> link.folder = f; link.send(c, f); toast(if (link.state == Link.State.ON) "Sending. You can lock the phone: it goes on." else "It is sent when your computer is connected.") }
         val f = link.folder ?: return pickFolder(f = send)
         dialog().setTitle("Send “${c.title}”?").setMessage("To ${f.substringAfter('/')} on ${link.paired?.name}. The phone keeps its copy.").setPositiveButton("Send") { _, _ -> send(f) }.setNeutralButton("Other folder") { _, _ -> pickFolder(f = send) }.setNegativeButton("Cancel", null).show()
     }
@@ -459,7 +482,7 @@ class MainActivity : Activity() {
         val c = column(); c.item(body); c.item(button("Edit text") { edit(t) }, 16)
         t.before?.let { b -> c.item(line(label(if (b.mine) "Claude changed this script, ${day(b.at)}" else "Claude's change is undone", 14f, quiet), button(if (b.mine) "Undo" else "Redo") { lib.undo(t, System.currentTimeMillis()); open(t) }, wide = 0), 16) }
         c.item(label(if (t.clips.isEmpty()) "No videos yet" else "Videos (${t.clips.size})", 15f, gold)); t.clips.forEach { c.item(video(it)) }
-        setContentView(page(line(icon("‹", "Back") { home() }, title, icon("⋮", "More") { scriptMenu(t) { open(t) } }, wide = 1), languages(t) { l -> setLanguage(t, l); open(t) },
+        setContentView(page(line(icon("‹", "Back") { home() }, title, icon("⋮", "More") { scriptMenu(t) { open(t) } }, wide = 1), strip(), languages(t) { l -> setLanguage(t, l); open(t) },
             scroll("script${t.id}", c), row(button("Rehearse") { begin(t, false) }, button("Record", true) { begin(t, true) })))
     }
 
@@ -493,6 +516,7 @@ class MainActivity : Activity() {
     }
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
         if (c == 2) { if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) scan() else toast("Without the camera, use “Paste the code”."); return }
+        if (c == 3) return
         val x = pending; pending = null
         if (r.isNotEmpty() && r.all { it == PackageManager.PERMISSION_GRANTED }) x?.let { begin(it.first, it.second) }
         else toast("The app needs the camera and the microphone. You can allow them in the phone's settings.")

@@ -71,6 +71,7 @@ flowchart LR
 - **They are paired once** with a QR code on the computer's screen.
 - While the app is open, it sends its scripts after every change and asks whether the agent left a job: a new script, an edit, or a video to fetch. A job usually arrives within a second or two.
 - **If the phone is away or the app is closed, the job waits.** It happens the next time you open the app at home. A video that stopped halfway goes on where it stopped.
+- **A copy goes on with the phone locked.** The app and a notification show how far it is, what is waiting and why it paused. When the last video is done, the connection ends.
 - **Nobody's words get lost.** If you changed a script on the phone after Claude read it, or have it open for editing, the phone refuses Claude's edit and Claude reads it again.
 - Nothing is sent or changed while the person films.
 
