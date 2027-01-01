@@ -4,7 +4,7 @@ What it does and why: [docs/adr](../docs/adr/README.md).
 
 ## Build
 
-1. You need Gradle 8.14, JDK 21 and Android SDK 36.
+1. You need Gradle 9.6 or newer, JDK 21 and Android SDK 36.
 2. Download what is too big for git:
    - `app/libs/sherpa-onnx-1.12.21.aar` from [sherpa-onnx-libs](https://huggingface.co/csukuangfj/sherpa-onnx-libs) (android/aar)
    - `app/src/release/assets/model/` with `encoder.int8.onnx`, `decoder.onnx`, `joiner.int8.onnx` and `tokens.txt` from [this model](https://huggingface.co/lorneluo/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05)
