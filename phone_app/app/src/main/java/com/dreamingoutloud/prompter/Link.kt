@@ -1,0 +1,256 @@
+package com.dreamingoutloud.prompter
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.*
+import java.net.URL
+import java.net.URLDecoder
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import javax.net.ssl.*
+import kotlin.concurrent.thread
+
+/** The computer said no. `offset` says where a video has to go on. */
+class Refused(val code: Int, why: String, val offset: Long?) : IOException(why)
+
+/** The one computer this phone talks to. It is known by its certificate, so nobody else can answer in its place. */
+class Paired(private val hosts: List<String>, private val port: Int, private val print: String, private val key: String, val name: String) {
+    @Volatile private var good = 0
+    @Volatile private var open: HttpsURLConnection? = null
+    private val tls by lazy {
+        SSLContext.getInstance("TLS").apply {
+            init(null, arrayOf<TrustManager>(object : X509TrustManager {
+                override fun checkClientTrusted(c: Array<X509Certificate>, a: String) = throw CertificateException()
+                override fun checkServerTrusted(c: Array<X509Certificate>, a: String) {
+                    val p = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(c[0].encoded))
+                    if (p != print) throw CertificateException("This isn't the paired computer")
+                }
+                override fun getAcceptedIssuers() = arrayOf<X509Certificate>()
+            }), null)
+        }.socketFactory
+    }
+    fun json(): String = JSONObject().put("h", JSONArray(hosts)).put("p", port).put("f", print).put("k", key).put("n", name).toString()
+
+    private fun connect(method: String, path: String, seconds: Int, length: Long?): HttpsURLConnection {
+        var bad: IOException? = null
+        for (i in hosts.indices) {
+            val at = (good + i) % hosts.size
+            val c = URL("https://${hosts[at]}:$port$path").openConnection(java.net.Proxy.NO_PROXY) as HttpsURLConnection
+            try {
+                c.sslSocketFactory = tls; c.hostnameVerifier = HostnameVerifier { _, _ -> true } // the certificate itself was checked above
+                c.requestMethod = method; c.connectTimeout = 4000; c.readTimeout = seconds * 1000; c.instanceFollowRedirects = false; c.useCaches = false
+                if (key.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
+                if (length != null) { c.doOutput = true; c.setFixedLengthStreamingMode(length); c.setRequestProperty("Content-Type", "application/octet-stream") }
+                c.connect(); good = at; return c
+            } catch (e: IOException) { if (bad == null) bad = e; c.disconnect() } // the address comes first, so its trouble says the most
+        }
+        throw bad ?: IOException("No address")
+    }
+    private fun answer(c: HttpsURLConnection): JSONObject {
+        val code = c.responseCode
+        val t = (if (code < 400) c.inputStream else c.errorStream)?.use { String(it.readBytes()) } ?: ""
+        val o = try { JSONObject(t) } catch (_: Exception) { JSONObject() }
+        if (code >= 400) throw Refused(code, o.optString("error").ifEmpty { "The computer answered $code" }, if (o.has("offset")) o.getLong("offset") else null)
+        return o
+    }
+    fun ask(method: String, path: String, body: JSONObject? = null, seconds: Int = 20, waiting: Boolean = false): JSONObject {
+        val b = body?.toString()?.toByteArray(); val c = connect(method, path, seconds, b?.size?.toLong())
+        if (waiting) open = c
+        try { b?.let { c.outputStream.use { o -> o.write(it) } }; return answer(c) } finally { if (waiting) open = null }
+    }
+    fun put(path: String, n: Long, write: (OutputStream) -> Unit): JSONObject { val c = connect("PUT", path, 60, n); c.outputStream.use(write); return answer(c) }
+    /** Ends a waiting question early. */
+    fun hangUp() { open?.let { c -> thread { try { c.disconnect() } catch (_: Exception) {} } } }
+
+    companion object {
+        fun read(s: String): Paired = JSONObject(s).let { o -> Paired(o.getJSONArray("h").let { a -> List(a.length()) { a.getString(it) } }, o.getInt("p"), o.getString("f"), o.getString("k"), o.getString("n")) }
+        /** Swaps the code on the computer's screen for a lasting key. */
+        fun pair(code: String, phone: String): Paired {
+            val t = code.trim(); require(t.startsWith("teleprompter://pair?")) { "This isn't a Teleprompter code" }
+            val q = t.substringAfter('?').split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
+            val hosts = q["h"].orEmpty().split(',').filter { Regex("[\\w.\\-]+").matches(it) }; val port = q["p"]?.toIntOrNull()
+            require(hosts.isNotEmpty() && port != null && !q["f"].isNullOrEmpty() && !q["c"].isNullOrEmpty()) { "This code isn't complete" }
+            val r = Paired(hosts, port!!, q["f"]!!, "", "").ask("POST", "/pair", JSONObject().put("code", q["c"]).put("phone", phone))
+            return Paired(hosts, port, q["f"]!!, r.getString("key"), r.getString("computer"))
+        }
+    }
+}
+
+/**
+ * Keeps the paired computer up to date while the app is open, does what Claude asks there, and sends videos.
+ * It knows three jobs: a new script, a changed script, a copy of a video. Nothing that comes from the computer can delete anything.
+ */
+class Link(private val lib: Library, private val get: (String) -> String?, private val put: (String, String?) -> Unit, private val main: (() -> Unit) -> Unit, private val file: (Clip) -> FileInputStream) {
+    enum class State { OFF, LOOKING, ON }
+    @Volatile var state = State.OFF; private set
+    @Volatile var problem: String? = null; private set
+    /** True while filming: then nothing is sent and nothing changes. */
+    @Volatile var busy = false
+    /** Says why a script can't be changed right now. */
+    var hold: (Text) -> String? = { null }
+    /** Something to show changed; true if it is in the scripts. */
+    @Volatile var changed: (Boolean) -> Unit = {}
+    @Volatile var tell: (String) -> Unit = {}
+    @Volatile var paired: Paired? = get("pc")?.let { try { Paired.read(it) } catch (_: Exception) { null } }; private set
+    var on: Boolean get() = get("pcOn") == "1"
+        set(v) { put("pcOn", if (v) "1" else null); if (v) start() else stop() }
+    var folder: String? get() = get("pcFolder"); set(v) = put("pcFolder", v)
+    val log: List<Pair<Long, String>> get() = get("pcLog").orEmpty().lines().filter { '\t' in it }.map { it.substringBefore('\t').toLong() to it.substringAfter('\t') }
+    private fun note(t: String) { synchronized(this) { put("pcLog", (listOf("${System.currentTimeMillis()}\t${t.replace('\n', ' ')}") + get("pcLog").orEmpty().lines()).take(20).joinToString("\n")) }; tell(t) }
+
+    private class Fetch(val job: String, val clip: Clip, val folder: String)
+    private val fetches = ArrayList<Fetch>()
+    private val lock = Object()
+    @Volatile private var turn = 0; @Volatile private var open = false
+    @Volatile private var now: Clip? = null; @Volatile private var percent = 0
+    private val sums = HashMap<String, String>()
+    val sending get() = open && on && (now != null || waiting() != null)
+
+    init { lib.saved = { dirty = true; synchronized(lock) { lock.notifyAll() } } }
+    @Volatile private var dirty = false; private var pushed = ""
+
+    fun pair(code: String, phone: String) { val p = Paired.pair(code, phone); stop(); paired = p; put("pc", p.json()); pushed = ""; note("Paired with ${p.name}"); if (on) start() }
+    fun forget() { stop(); paired = null; put("pc", null); put("pcFolder", null); synchronized(lock) { fetches.clear() }; lib.all().forEach { it.want = "" }; lib.save(); changed(false) }
+
+    /** The app is on the screen. */
+    fun show() { open = true; start() }
+    fun hide() { open = false; stop() }
+    private fun start() {
+        val p = paired; if (!open || !on || p == null || state != State.OFF) return
+        val my = ++turn; state = State.LOOKING; problem = null; changed(false)
+        thread(name = "link") { work(my, p) }; thread(name = "send") { send(my, p) }
+        thread(name = "copy") { while (my == turn) { synchronized(lock) { if (!dirty) lock.wait(2000) }; if (my == turn && dirty && !busy && state == State.ON) { Thread.sleep(700); try { push(p) } catch (_: IOException) { Thread.sleep(2000) } } } }
+    }
+    private fun stop() { turn++; state = State.OFF; problem = null; paired?.hangUp(); now = null; synchronized(lock) { fetches.clear(); lock.notifyAll() }; changed(false) }
+
+    private val pushing = Any()
+    /** Gives the computer the scripts as they are now, if they changed. */
+    private fun push(p: Paired): Unit = synchronized(pushing) {
+        dirty = false; val o = lib.copy(); val s = o.toString(); if (s == pushed) return
+        try { p.ask("POST", "/scripts", o, 30) } catch (e: IOException) { dirty = true; throw e }
+        pushed = s
+    }
+
+    private fun work(my: Int, p: Paired) {
+        var fails = 0
+        while (my == turn) try {
+            if (busy) { Thread.sleep(500); continue }
+            if (state != State.ON) pushed = "" // the computer may have been set up again
+            push(p)
+            if (my != turn) return
+            if (state != State.ON) { state = State.ON; problem = null; changed(false) }
+            val skip = synchronized(lock) { fetches.joinToString(",") { it.job } }
+            val l = p.ask("GET", "/jobs?wait=20&busy=$skip", null, 30, true).getJSONArray("jobs"); fails = 0
+            for (i in 0 until l.length()) { if (my != turn || busy) break; job(p, l.getJSONObject(i)) }
+        } catch (e: Exception) {
+            if (my != turn) return
+            state = State.LOOKING
+            problem = if ((e as? Refused)?.code == 401) "${p.name} doesn't know this phone any more. Forget it and scan a new code." else if (e is Refused) e.message else "Can't reach ${p.name}. Is this phone on the home Wi-Fi, and is the receiver on?"
+            changed(false); pause(my, minOf(3000L * ++fails, 30_000))
+        }
+    }
+    private fun pause(my: Int, ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (my == turn && System.nanoTime() < end) Thread.sleep(200) }
+
+    private fun job(p: Paired, j: JSONObject) {
+        val id = j.getString("id"); val kind = j.getString("kind")
+        if (kind == "fetch") {
+            val c = synchronized(lib) { lib.all().firstOrNull { it.file == j.getString("script") } }
+            if (c == null) done(p, id, false, "that video isn't on the phone any more")
+            else { synchronized(lock) { fetches += Fetch(id, c, j.getString("folder")); lock.notifyAll() }; changed(false) }
+            return
+        }
+        // The answer may have got lost last time: don't do a job twice.
+        val old = get("pcJobs").orEmpty().lines().firstOrNull { it.startsWith("$id ") }
+        val bad = if (old != null) old.substringAfter(' ') else {
+            var r = ""; val latch = CountDownLatch(1)
+            main { try { r = apply(kind, j) ?: "" } catch (e: Exception) { r = e.toString() } finally { put("pcJobs", (listOf("$id $r") + get("pcJobs").orEmpty().lines()).take(50).joinToString("\n")); latch.countDown() } }
+            latch.await(); r
+        }
+        push(p); done(p, id, bad.isEmpty(), bad)
+    }
+    private fun done(p: Paired, id: String, ok: Boolean, why: String) { p.ask("POST", "/jobs/$id", JSONObject().put("ok", ok).put("note", why)) }
+
+    /** On the main thread, like every change to the scripts. Returns why not, or null. */
+    private fun apply(kind: String, j: JSONObject): String? {
+        val t = System.currentTimeMillis(); val part = { k: String -> if (j.has(k)) j.getString(k) else null }
+        when (kind) {
+            "new" -> { val en = part("en") ?: ""; val zh = part("zh") ?: ""; if (en.isBlank() && zh.isBlank()) return "the script is empty"
+                val x = lib.add(part("title") ?: "", en, zh, if (en.isBlank()) "zh" else if (zh.isBlank()) "en" else get("lang") ?: "en", t); note("Claude added “${x.title}”") }
+            "edit" -> { val x = lib.find(j.getString("script")) ?: return "that script isn't on the phone any more"
+                hold(x)?.let { return it }
+                lib.change(x, j.getLong("base"), part("title"), part("en"), part("zh"), t)?.let { return it }; note("Claude changed “${x.title}”") }
+            else -> return "this app doesn't know “$kind”"
+        }
+        changed(true); return null
+    }
+
+    // ---------- videos ----------
+    fun folders(at: String): List<String> = ask("GET", "/folders" + if (at.isEmpty()) "" else "?in=" + java.net.URLEncoder.encode(at, "UTF-8")).getJSONArray("folders").let { a -> List(a.length()) { a.getString(it) } }
+    fun newFolder(at: String, name: String): String = ask("POST", "/folders", JSONObject().put("in", at).put("name", name)).getString("folder")
+    private fun ask(m: String, path: String, b: JSONObject? = null) = (paired ?: throw IOException("No computer is paired")).ask(m, path, b)
+
+    /** Videos go into the input folder of a video's folder; the original there is never touched again. */
+    fun send(c: Clip, folder: String) { c.want = if (folder.startsWith("Video/") && folder.count { it == '/' } == 1) "$folder/input" else folder; lib.save(); synchronized(lock) { lock.notifyAll() }; changed(false) }
+    fun cancel(c: Clip) { c.want = ""; lib.save(); val p = paired; val l = synchronized(lock) { fetches.filter { it.clip === c }.also { fetches.removeAll(it.toSet()) } }; if (p != null) thread { l.forEach { try { done(p, it.job, false, "stopped on the phone") } catch (_: IOException) {} } }; changed(false) }
+    private fun waiting() = synchronized(lib) { lib.all().lastOrNull { it.want.isNotEmpty() } }
+    /** What to say about a video, or null. */
+    fun about(c: Clip): String? = when {
+        c === now && state == State.ON -> "Sending $percent%"
+        c.want.isNotEmpty() || synchronized(lock) { fetches.any { it.clip === c } } -> "Waiting to send"
+        c.sent.isNotEmpty() -> "On your computer"
+        else -> null
+    }
+    fun isSending(c: Clip) = c === now || c.want.isNotEmpty() || synchronized(lock) { fetches.any { it.clip === c } }
+
+    private class Stopped : Exception()
+    private fun send(my: Int, p: Paired) {
+        var fails = 0
+        while (my == turn) {
+            val f = synchronized(lock) { fetches.firstOrNull() }; val c = f?.clip ?: waiting()
+            if (c == null || busy || state != State.ON) { synchronized(lock) { lock.wait(1000) }; continue }
+            val to = f?.folder ?: c.want
+            fun end(ok: Boolean, why: String) { if (f == null) { if (c.want == to) c.want = "" } else { done(p, f.job, ok, why); synchronized(lock) { fetches.remove(f) } } }
+            try {
+                percent = 0; now = c; changed(false)
+                val path = upload(p, c, to) { my == turn && if (f == null) c.want == to else synchronized(lock) { f in fetches } }
+                c.sent = path; end(true, path); main { lib.save() }; note("“${c.title}” is on ${p.name}"); fails = 0
+            } catch (_: Stopped) {
+            } catch (e: Exception) {
+                // Lost connections are tried again; what the computer has already is kept there.
+                if (my == turn) { if (e is Refused || e !is IOException || e is FileNotFoundException) try { end(false, e.message ?: "$e"); main { lib.save() }; note("Couldn't send “${c.title}”: ${e.message}") } catch (_: IOException) { pause(my, 3000) } else pause(my, minOf(2000L * ++fails, 15_000)) }
+            }
+            if (my == turn) { now = null; changed(false) }
+        }
+    }
+    private fun upload(p: Paired, c: Clip, to: String, go: () -> Boolean): String = file(c).use { f ->
+        val ch = f.channel; val size = ch.size()
+        val sum = sums[c.file + size] ?: MessageDigest.getInstance("SHA-256").let { d ->
+            val b = ByteBuffer.allocate(1 shl 20); ch.position(0)
+            while (true) { b.clear(); if (ch.read(b) < 0) break; b.flip(); d.update(b); while (busy && go()) Thread.sleep(500); if (!go()) throw Stopped() }
+            d.digest().joinToString("") { "%02x".format(it) }.also { sums[c.file + size] = it }
+        }
+        val home = synchronized(lib) { lib.scripts.firstOrNull { c in it.clips } }
+        val r = p.ask("POST", "/videos", JSONObject().put("clip", c.file).put("name", c.file).put("size", size).put("sha256", sum).put("folder", to).put("script", home?.title ?: "").put("lang", c.lang).put("title", c.title).put("report", c.details), 60)
+        if (r.getBoolean("done")) return r.getString("path")
+        val id = r.getString("id"); var at = r.getLong("offset"); var again = true
+        while (true) {
+            while (at < size) {
+                while (busy && go()) Thread.sleep(500)
+                if (!go()) throw Stopped()
+                val was = percent; percent = (at * 100 / size).toInt(); if (percent != was) changed(false)
+                val n = minOf(CHUNK, size - at)
+                at = try { p.put("/videos/$id?offset=$at", n) { o ->
+                    val b = ByteArray(1 shl 16); var left = n; ch.position(at)
+                    while (left > 0) { val k = ch.read(ByteBuffer.wrap(b, 0, minOf(left, b.size.toLong()).toInt())); if (k < 0) throw FileNotFoundException("the video changed while it was sent"); o.write(b, 0, k); left -= k }
+                }.getLong("offset") } catch (e: Refused) { e.offset ?: throw e }
+            }
+            try { return p.ask("POST", "/finish/$id", JSONObject(), 120).getString("path") } catch (e: Refused) { if (e.offset == null || !again) throw e; at = e.offset; again = false }
+        }
+        @Suppress("UNREACHABLE_CODE") ""
+    }
+    companion object { const val CHUNK = 8L shl 20 }
+}

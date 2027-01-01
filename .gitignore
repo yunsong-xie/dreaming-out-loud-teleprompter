@@ -1,0 +1,35 @@
+# Secrets and personal files
+private/
+*.jks
+*.keystore
+*.password
+.env
+settings.json
+
+# Recordings and built apps
+*.mp4
+*.apk
+
+# Python
+.venv/
+__pycache__/
+
+# Android
+.gradle/
+.kotlin/
+.idea/
+local.properties
+phone_app/build/
+phone_app/app/build/
+phone_app/release/
+
+# Too big for git, downloaded for a build: see phone_app/README.md
+phone_app/app/libs/
+phone_app/app/src/release/assets/model
+
+# This computer's own Claude settings
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Crash logs
+hs_err_*.log
