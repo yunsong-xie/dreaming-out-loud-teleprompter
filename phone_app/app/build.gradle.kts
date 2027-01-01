@@ -28,5 +28,5 @@ dependencies {
     implementation(files("libs/sherpa-onnx-1.12.21.aar"))
     implementation("com.google.zxing:core:3.6.0") // reads the pairing code
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
 }
