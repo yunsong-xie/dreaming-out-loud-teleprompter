@@ -61,6 +61,14 @@ class All(unittest.TestCase):
         try: s.assertNotIn(b"200", k.recv(200))
         except ConnectionError: pass
 
+    def test_log_shows_odd_characters(s):
+        with s.assertLogs("receiver", "INFO") as l:
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); c.check_hostname = False; c.minimum_version = ssl.TLSVersion.TLSv1_3; c.load_verify_locations(store.CERT)
+            with c.wrap_socket(socket.create_connection(("127.0.0.1", s.p.port))) as k: k.sendall(b"GET /\x1b[2Jx\ry HTTP/1.1\r\n\r\n"); k.recv(500)
+            s.p.ask("POST", "/pair", {"code": store.new_code(), "phone": "New\nsaved /fake"}, key=None)
+        t = "".join(r.getMessage() for r in l.records); s.assertIn("\\x1b[2Jx\\x0dy", t); s.assertIn("New\\x0asaved", t)
+        for bad in "\x1b\r\n": s.assertNotIn(bad, t)
+
     def test_silent_strangers_dont_block(s):
         k = [socket.create_connection(("127.0.0.1", s.p.port)) for _ in range(12)]; t = time.time()
         s.assertEqual(s.p.ask("GET", "/hello")[0], 200); s.assertLess(time.time() - t, 2); [x.close() for x in k]

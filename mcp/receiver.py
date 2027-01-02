@@ -19,6 +19,11 @@ class Refuse(Exception):
     def __init__(self, code, why, **more): self.code, self.body = code, {"error": why} | more
 
 
+def plain(t):
+    """Text from a device, safe for the log: escape codes and line breaks can't pretend to be something else."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", lambda m: f"\\x{ord(m[0]):02x}", str(t))
+
+
 def lock(i):
     with locks_guard: return locks.setdefault(i, threading.Lock())
 
@@ -57,7 +62,7 @@ class Server(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"; server_version = "teleprompter"; sys_version = ""
-    def log_message(self, f, *a): log.info("%s %s", self.client_address[0], (f % a).split("?")[0])
+    def log_message(self, f, *a): log.info("%s %s", self.client_address[0], plain(f % a).split("?")[0])
 
     # ---------- plumbing ----------
     def answer(self, code, body):
@@ -109,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_pair(self):
         b = self.body(); t = store.pair(str(b.get("code", "")), str(b.get("phone") or "phone"))
         if not t: self.strikes().append(time.time()); raise Refuse(403, "this code is used up or too old, make a new one")
-        log.info("paired with %s", b.get("phone")); return {"key": t, "computer": store.computer()}
+        log.info("paired with %s", plain(b.get("phone"))); return {"key": t, "computer": store.computer()}
 
     def hello(self, q): return {"computer": store.computer(), "waiting": len(store.rows("select id from job where done is null"))}
 
