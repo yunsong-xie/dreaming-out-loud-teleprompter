@@ -63,7 +63,7 @@ class All(unittest.TestCase):
 
     def test_log_shows_odd_characters(s):
         with s.assertLogs("receiver", "INFO") as l:
-            c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); c.check_hostname = False; c.load_verify_locations(store.CERT)
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); c.check_hostname = False; c.minimum_version = ssl.TLSVersion.TLSv1_3; c.load_verify_locations(store.CERT)
             with c.wrap_socket(socket.create_connection(("127.0.0.1", s.p.port))) as k: k.sendall(b"GET /\x1b[2Jx\ry HTTP/1.1\r\n\r\n"); k.recv(500)
             s.p.ask("POST", "/pair", {"code": store.new_code(), "phone": "New\nsaved /fake"}, key=None)
         t = "".join(r.getMessage() for r in l.records); s.assertIn("\\x1b[2Jx\\x0dy", t); s.assertIn("New\\x0asaved", t)
